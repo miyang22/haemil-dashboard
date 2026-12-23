@@ -48,6 +48,26 @@ const DEFAULT_QUOTE_VALID = '작성일로부터 1주일간';
 const DEFAULT_QUOTE_NOTES = [
   '1. 친환경 에어컨 세척 서비스 개요',
   '',
+  ' 1) 세척방식 : 에어컨 완전 분해세척',
+  ' 2) 세척범위 : 부품세척 + 열교환기 (완전 분해 청소)',
+  ' 3) 세척장비 : 에어컨세척전용 장비',
+  ' 4) 사용약품 : 환경부 인증 친환경 핀세척제',
+  '    - 친환경 인증 시험성적서 제출가능',
+  '    - 한국 냉난방기협회 인증 부식방지 핀세척제 사용',
+  '',
+  '2. 세척 후 사후관리',
+  '',
+  ' 1) 세척 후 3개월간 세척작업으로 인한 기기이상 무상 A/S 관리',
+  ' 2) 현장작업 전 작동이상 제품 파악 후 내용공유',
+  '',
+  '',
+  '3. 결제방법 : 계좌이체, 카드결제'
+].join('\n');
+
+/* 예전 기본 문구(들여쓰기 3칸) — 기기에 저장된 값이 이것과 똑같으면 엑셀 원문으로 한 번 바꿔 줍니다. */
+const OLD_DEFAULT_QUOTE_NOTES = [
+  '1. 친환경 에어컨 세척 서비스 개요',
+  '',
   '   1) 세척방식 : 에어컨 완전 분해세척',
   '   2) 세척범위 : 부품세척 + 열교환기 (완전 분해 청소)',
   '   3) 세척장비 : 에어컨세척전용 장비',
@@ -62,6 +82,11 @@ const DEFAULT_QUOTE_NOTES = [
   '',
   '3. 결제방법 : 계좌이체, 카드결제'
 ].join('\n');
+
+/** 기기에 남아 있는 예전 기본 비고 문구를 엑셀 원문과 같은 새 기본값으로 바꿉니다. */
+function fixQuoteNotes(text) {
+  return text === OLD_DEFAULT_QUOTE_NOTES ? DEFAULT_QUOTE_NOTES : text;
+}
 
 const EMAILJS_ENDPOINT = 'https://api.emailjs.com/api/v1.0/email/send';
 
@@ -340,7 +365,7 @@ function normalizeQuote(q) {
     valid: String(q.valid || DEFAULT_QUOTE_VALID),
     items: items,
     vat: q.vat !== false,
-    notes: typeof q.notes === 'string' ? q.notes : DEFAULT_QUOTE_NOTES,
+    notes: typeof q.notes === 'string' ? fixQuoteNotes(q.notes) : DEFAULT_QUOTE_NOTES,
     supplier: Object.assign({}, DEFAULT_QUOTE_SUPPLIER, q.supplier && typeof q.supplier === 'object' ? q.supplier : {}),
     supply: Math.max(0, toNum(q.supply)),
     tax: Math.max(0, toNum(q.tax)),
@@ -1781,7 +1806,7 @@ document.addEventListener('DOMContentLoaded', init);
    - 작성 폼 ↔ A4 미리보기 ↔ 인쇄/PNG ↔ 메일 발송 ↔ 발행 내역
    ========================================================================== */
 
-const Q_MIN_ROWS = 10;        // 견적서 표의 최소 줄 수(빈 줄로 채워 견적서다운 모양 유지)
+const Q_MIN_ROWS = 15;        // 견적서 표의 최소 줄 수(엑셀 양식처럼 빈 줄로 채워 견적서 모양 유지)
 const HANGUL_DIGIT = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
 const HANGUL_SMALL = ['', '십', '백', '천'];
 const HANGUL_BIG = ['', '만', '억', '조', '경'];
@@ -1841,6 +1866,9 @@ function qSettings() {
   if (!state.data.quoteSettings.emailjs) {
     state.data.quoteSettings.emailjs = { serviceId: '', templateId: '', publicKey: '' };
   }
+  if (state.data.quoteSettings.notes === OLD_DEFAULT_QUOTE_NOTES) {
+    state.data.quoteSettings.notes = DEFAULT_QUOTE_NOTES;
+  }
   return state.data.quoteSettings;
 }
 
@@ -1893,7 +1921,7 @@ function quoteTotals(draft) {
     const qty = Math.max(0, toNum(it.qty));
     const price = Math.max(0, toNum(it.price));
     const supply = qty * price;
-    const tax = vat ? Math.round(supply * 0.1) : 0;
+    const tax = vat ? Math.floor(supply / 10) : 0;   // 엑셀 ROUNDDOWN(공급가액*0.1,0) 과 같음
     return { supply: supply, tax: tax };
   });
   const supply = lines.reduce((a, b) => a + b.supply, 0);
@@ -1965,7 +1993,7 @@ function quoteRowAmountHtml(item) {
   const qty = Math.max(0, toNum(item.qty));
   const price = Math.max(0, toNum(item.price));
   const supply = qty * price;
-  const tax = qDraft && qDraft.vat ? Math.round(supply * 0.1) : 0;
+  const tax = qDraft && qDraft.vat ? Math.floor(supply / 10) : 0;
   return '<span>공급 ' + wonPlain(supply) + '원</span><b>세액 ' + wonPlain(tax) + '원</b>';
 }
 
@@ -2040,8 +2068,16 @@ function reviveQuoteDraft(raw) {
     valid: String(raw.valid || base.valid),
     items: items.length ? items : [blankQuoteItem()],
     vat: raw.vat !== false,
-    notes: typeof raw.notes === 'string' ? raw.notes : base.notes
+    notes: typeof raw.notes === 'string' ? fixQuoteNotes(raw.notes) : base.notes
   };
+}
+
+/** 비고 문구를 HTML 로 — "1. ", "2. " 처럼 번호로 시작하는 줄은 엑셀 원문처럼 굵게 */
+function quoteNotesHtml(text) {
+  return String(text || '').split('\n').map(line => {
+    const e = esc(line);
+    return /^\s*\d+\.\s/.test(line) ? '<span class="qs-nb">' + e + '</span>' : e;
+  }).join('\n');
 }
 
 function setText(sel, value) {
@@ -2067,9 +2103,10 @@ function renderQuotePreview() {
   setText('#qsSupTel', sup.tel || '');
   setText('#qsSupEmail', sup.email || '');
   setText('#qsTotalEm', d.vat ? '(세액포함)' : '(부가세 별도)');
-  setText('#qsHangul', hangulNumber(t.total) + ' 원정');
+  setText('#qsHangul', hangulNumber(t.total));
   setText('#qsWon', '(₩ ' + nf.format(t.total) + ')');
-  setText('#qsNotes', d.notes || '');
+  const notesEl = $('#qsNotes');
+  if (notesEl) notesEl.innerHTML = quoteNotesHtml(d.notes || '');
   setText('#qsAccount', sup.account || '');
 
   const shown = d.items.filter(it => String(it.name || '').trim() || toNum(it.price) > 0);
@@ -2078,7 +2115,7 @@ function renderQuotePreview() {
     const qty = Math.max(0, toNum(it.qty));
     const price = Math.max(0, toNum(it.price));
     const supply = qty * price;
-    const tax = d.vat ? Math.round(supply * 0.1) : 0;
+    const tax = d.vat ? Math.floor(supply / 10) : 0;
     rows += '<tr>' +
       '<td class="qs-name-cell">' + esc(it.name) + '</td>' +
       '<td>' + esc(it.spec) + '</td>' +
@@ -2096,7 +2133,7 @@ function renderQuotePreview() {
   const body = $('#qsItems');
   if (body) body.innerHTML = rows;
   setText('#qsSupplySum', wonPlain(t.supply));
-  setText('#qsGrandSum', wonPlain(t.total));
+  setText('#qsGrandSum', wonPlain(t.tax));
 
   fitQuotePreview();
 }
@@ -2160,7 +2197,7 @@ function loadQuoteIntoForm(quote, asCopy) {
     valid: quote.valid || DEFAULT_QUOTE_VALID,
     items: (quote.items || []).map(it => blankQuoteItem(it.name, it.spec, it.unit, it.qty, it.price)),
     vat: quote.vat !== false,
-    notes: typeof quote.notes === 'string' ? quote.notes : DEFAULT_QUOTE_NOTES
+    notes: typeof quote.notes === 'string' ? fixQuoteNotes(quote.notes) : DEFAULT_QUOTE_NOTES
   };
   if (!qDraft.items.length) qDraft.items = [blankQuoteItem()];
   fillQuoteForm();
@@ -2292,241 +2329,266 @@ function printQuote() {
 }
 
 /* ------------------------------ 이미지(PNG) ------------------------------ */
+/* 엑셀 견적서 양식(52기동대 샘플, 인쇄영역 B2:P32 · 90% 축소)의 좌표를 mm 그대로 옮긴 값 */
+const QG = {
+  W: 210, H: 297, L: 12.6, R: 197.1,
+  headT: 14.9, headTopBar: 15.2, headBotBar: 28.6, headCols: [46.2, 163.5],
+  recvT: 30.9, recvB: 45.5, refB: 52.6, validB: 59.95, leftR: 102.1,
+  supT: 31.05, supB: 74.25, supL: 107.65, supR: 197.05, supDiv: 152.4,
+  supRowY: [38.1, 45.4, 52.6, 67.0, 74.1],
+  bandT: 75.4, bandB: 86.3, bandCols: [68.5, 79.7, 135.7, 146.9],
+  tblT: 89.85, thB: 96.65, rowH: 6.725, sumH: 6.75,
+  noteH: 74.6, accH: 6.7,
+  cols: [12.6, 68.5, 96.5, 107.7, 124.4, 146.8, 174.7, 197.1]
+};
+
 function buildQuoteCanvas() {
   const d = qDraft;
   const sup = qSupplier();
   const t = quoteTotals(d);
-  const K = 6;                                     // 1mm = 6px (≈152dpi)
-  const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+  const K = 10;                                     // 1mm = 10px (254dpi)
+  const FONT = '"Malgun Gothic", "맑은 고딕", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", sans-serif';
+  const INK = '#111111', BLUE = '#0070c0', GRAY = '#808080', FILLG = '#f2f2f2', FILLY = '#fffff5';
+  const FS9 = 2.86, FS10 = 3.18, FS11 = 3.49, FS12 = 3.81, FS20 = 6.35;
 
-  const L = 14.4, R = 194.7, CX1 = 53.4, CX2 = 155.7;
-  const TOP = 17.4, HEAD_B = TOP + 10.2;
-  const RECV_R = 106.5, SUP_L = 107.9;
-  const R1B = 45.9, R2B = 54.3, R3B = 61.8;
-  const S_TITLE_B = 37.2, S_NAME_B = 42.7, S_REG_B = 49.0, S_ADDR_B = 65.5, S_TEL_B = 74.9;
-  const BAND_T = 74.9, BAND_B = 84.6;
-  const TH_T = 84.6, TH_B = 92.6;
-  const ROW_H = 8;
   const shown = d.items.filter(it => String(it.name || '').trim() || toNum(it.price) > 0);
   const rows = Math.max(Q_MIN_ROWS, shown.length);
-  const BODY_B = TH_B + rows * ROW_H;
-  const FOOT_B = BODY_B + 7.8;
-  const NOTE_T = FOOT_B, NOTE_H = 70;
-  const NOTE_B = NOTE_T + NOTE_H;
-  const ACC_B = NOTE_B + 8.3;
-  const Hmm = Math.max(297, ACC_B + 10);
+  const thB = QG.thB;
+  const sumT = thB + rows * QG.rowH;
+  const sumB = sumT + QG.sumH;
+  const noteT = sumB, noteB = noteT + QG.noteH;
+  const accB = noteB + QG.accH;
+  const Hmm = Math.max(297, accB + 11.4);
 
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(210 * K);
+  canvas.width = Math.round(QG.W * K);
   canvas.height = Math.round(Hmm * K);
   const ctx = canvas.getContext('2d');
 
   const px = v => v * K;
+  const cmm = v => Math.max(0, v) * K;
   const font = (size, weight) => (weight || 400) + ' ' + px(size) + 'px ' + FONT;
 
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#111';
-  ctx.strokeStyle = '#111';
+  ctx.fillStyle = INK;
+  ctx.strokeStyle = INK;
   ctx.lineCap = 'butt';
 
-  function line(x1, y1, x2, y2, w) {
-    ctx.lineWidth = px(w || 0.25);
-    ctx.beginPath();
-    ctx.moveTo(px(x1), px(y1));
-    ctx.lineTo(px(x2), px(y2));
-    ctx.stroke();
+  function hline(x1, x2, y, th) {
+    ctx.fillStyle = INK;
+    ctx.fillRect(px(x1), px(y - th / 2), px(x2 - x1), cmm(th));
   }
-  function rect(x1, y1, x2, y2, w) {
-    ctx.lineWidth = px(w || 0.25);
-    ctx.strokeRect(px(x1), px(y1), px(x2 - x1), px(y2 - y1));
+  function vline(x, y1, y2, th) {
+    ctx.fillStyle = INK;
+    ctx.fillRect(px(x - th / 2), px(y1), cmm(th), px(y2 - y1));
   }
+  function fill(x1, y1, x2, y2, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(px(x1), px(y1), px(x2 - x1), px(y2 - y1));
+  }
+  /** 글자 하나 — 너무 길면 maxW 안에 들어오게 글자 크기를 줄이고, 그래도 넘치면 잘라 냅니다. */
   function text(str, x, y, o) {
     o = o || {};
-    ctx.font = font(o.size || 2.7, o.weight);
-    ctx.fillStyle = o.color || '#111';
+    let value = String(str == null ? '' : str);
+    if (!value) return 0;
+    let size = o.size || FS9;
+    const weight = o.weight || 400;
+    const maxW = o.maxW;
+    ctx.font = font(size, weight);
+    if (maxW) {
+      while (ctx.measureText(value).width > px(maxW) && size > 1.95) {
+        size -= 0.05;
+        ctx.font = font(size, weight);
+      }
+    }
+    ctx.fillStyle = o.color || INK;
     ctx.textAlign = o.align || 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(str == null ? '' : str), px(x), px(y));
+    if (maxW && ctx.measureText(value).width > px(maxW)) {
+      ctx.save();
+      if (o.align === 'right') {
+        ctx.beginPath(); ctx.rect(px(x - maxW), px(y - 3), px(maxW), px(6)); ctx.clip();
+      } else if (o.align === 'center') {
+        ctx.beginPath(); ctx.rect(px(x - maxW / 2), px(y - 3), px(maxW), px(6)); ctx.clip();
+      } else {
+        ctx.beginPath(); ctx.rect(px(x), px(y - 3), px(maxW), px(6)); ctx.clip();
+      }
+      ctx.fillText(value, px(x), px(y));
+      ctx.restore();
+    } else {
+      ctx.fillText(value, px(x), px(y));
+    }
+    const w = ctx.measureText(value).width / K;
+    return w;
   }
-  function tracked(str, cx, y, size, weight, tracking) {
-    ctx.font = font(size, weight);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
+  /** 자간을 넓혀 글자 3개를 가운데 정렬 (견 적 서 / 공 급 자) */
+  function spread(str, cx, y, size, weight, span) {
     const chars = String(str).split('');
-    const widths = chars.map(c => ctx.measureText(c).width);
-    const total = widths.reduce((a, b) => a + b, 0) + px(tracking) * (chars.length - 1);
-    let x = px(cx) - total / 2;
-    ctx.fillStyle = '#111';
-    chars.forEach((c, i) => {
-      ctx.fillText(c, x, px(y));
-      x += widths[i] + px(tracking);
-    });
-  }
-  /** 폭에 맞춰 줄바꿈 — 가급적 공백에서 끊고, 한 단어가 길면 글자 단위로 */
-  function wrap(str, maxW, size, weight) {
+    const n = chars.length;
     ctx.font = font(size, weight);
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const gap = n > 1 ? span / (n - 1) : 0;
+    chars.forEach((c, i) => ctx.fillText(c, px(cx + (i - (n - 1) / 2) * gap), px(y)));
+  }
+  /** 폭에 맞춰 줄바꿈 — 공백에서 끊고, 한 단어가 길면 글자 단위로 */
+  function wrap(str, maxW, size, weight, boldTest) {
+    ctx.font = font(size, weight || 400);
     const max = px(maxW);
     const out = [];
-    String(str).split('\n').forEach(par => {
-      if (!par) { out.push(''); return; }
+    String(str == null ? '' : str).split('\n').forEach(par => {
+      const bold = boldTest ? boldTest(par) : false;
+      if (boldTest) ctx.font = font(size, bold ? 700 : (weight || 400));
+      if (!par) { out.push({ s: '', bold }); return; }
       let line = '';
       for (let i = 0; i < par.length; i++) {
         const ch = par[i];
         if (ctx.measureText(line + ch).width > max && line) {
           const sp = line.lastIndexOf(' ');
           if (sp > 0 && i - sp < 14) {
-            out.push(line.slice(0, sp));
+            out.push({ s: line.slice(0, sp), bold });
             line = line.slice(sp + 1) + ch;
           } else {
-            out.push(line);
+            out.push({ s: line, bold });
             line = ch;
           }
         } else {
           line += ch;
         }
       }
-      out.push(line);
+      out.push({ s: line, bold });
     });
     return out;
   }
 
   /* --- 머리글 --- */
-  line(L, TOP, R, TOP, 0.45);
-  line(L, HEAD_B, R, HEAD_B, 0.45);
-  line(CX1, TOP, CX1, HEAD_B, 0.25);
-  line(CX2, TOP, CX2, HEAD_B, 0.25);
-  text('DATE', L + 2, TOP + 3.1, { size: 2.2 });
-  text(korDate(d.date), L + 2, TOP + 7.4, { size: 2.9, weight: 700 });
-  tracked('견 적 서', (CX1 + CX2) / 2, TOP + 5.3, 7, 800, 3.1);
-  text('No.', R - 2, TOP + 3.1, { size: 2.2, align: 'right' });
-  text(d.no || '', R - 2, TOP + 7.4, { size: 2.9, weight: 700, align: 'right' });
+  hline(QG.L, QG.R, QG.headTopBar, 0.6);
+  hline(QG.L, QG.R, QG.headBotBar, 0.6);
+  vline(QG.headCols[0], QG.headTopBar + 0.3, QG.headBotBar - 0.3, 0.14);
+  vline(QG.headCols[1], QG.headTopBar + 0.3, QG.headBotBar - 0.3, 0.14);
+  text('DATE', (QG.L + QG.headCols[0]) / 2, 18.7, { size: FS9, align: 'center' });
+  text(korDate(d.date), (QG.L + QG.headCols[0]) / 2, 25.4, { size: FS9, weight: 700, align: 'center', maxW: 32 });
+  spread('견적서', (QG.headCols[0] + QG.headCols[1]) / 2, 21.9, FS20, 700, 35.05);
+  text('No.', (QG.headCols[1] + QG.R) / 2, 18.7, { size: FS9, align: 'center' });
+  text(d.no || '', (QG.headCols[1] + QG.R) / 2, 25.4, { size: FS9, weight: 700, align: 'center', maxW: 32 });
 
-  /* --- 수신 블록 --- */
-  rect(L, HEAD_B, RECV_R, R3B, 0.25);
-  line(L, R1B, RECV_R, R1B, 0.25);
-  line(L, R2B, RECV_R, R2B, 0.25);
-  text('수신', L + 2, (HEAD_B + R1B) / 2, { size: 2.8 });
-  text('참조', L + 2, (R1B + R2B) / 2, { size: 2.8 });
-  text('유효기간', L + 2, (R2B + R3B) / 2, { size: 2.8 });
-  text('귀중', RECV_R - 2, (HEAD_B + R1B) / 2, { size: 2.8, align: 'right' });
+  /* --- 수신 블록 (좌) --- */
+  text('수신', 13.2, 38.0, { size: FS9 });
+  const recvLines = wrap(d.receiver || '', 41.5, FS10, 700).slice(0, 2);
+  const recvMid = 38.2;
+  recvLines.forEach((ln, i) => {
+    const yy = recvMid + (i - (recvLines.length - 1) / 2) * 4.1;
+    text(ln.s, 90.2, yy, { size: FS10, weight: 700, align: 'right', color: BLUE });
+  });
+  text('귀중', 101.4, 38.0, { size: FS9, weight: 700, align: 'right' });
 
-  const recvLines = wrap(d.receiver || '', RECV_R - L - 36, 3, 700).slice(0, 2);
-  const recvBase = (HEAD_B + R1B) / 2 - (recvLines.length - 1) * 2.2;
-  recvLines.forEach((ln, i) => text(ln, RECV_R - 10, recvBase + i * 4.4, { size: 3, weight: 700, align: 'right' }));
-  const refLines = wrap(d.ref || '', RECV_R - L - 30, 2.7, 400).slice(0, 1);
-  refLines.forEach(ln => text(ln, (L + 26 + RECV_R) / 2, (R1B + R2B) / 2, { size: 2.7, align: 'center' }));
-  const validLines = wrap(d.valid || DEFAULT_QUOTE_VALID, RECV_R - L - 30, 2.7, 400).slice(0, 1);
-  validLines.forEach(ln => text(ln, (L + 26 + RECV_R) / 2, (R2B + R3B) / 2, { size: 2.7, align: 'center' }));
+  hline(QG.L, QG.leftR, QG.recvB, 0.14);
+  hline(QG.L, QG.leftR, QG.refB, 0.14);
+  hline(QG.L, QG.leftR, QG.validB, 0.14);
+  text('참조', 13.2, (QG.recvB + QG.refB) / 2, { size: FS9 });
+  text('유효기간', 13.2, (QG.refB + QG.validB) / 2, { size: FS9 });
+  text(d.ref || '', 50.8, (QG.recvB + QG.refB) / 2, { size: FS9, maxW: 50 });
+  text(d.valid || DEFAULT_QUOTE_VALID, 50.8, (QG.refB + QG.validB) / 2, { size: FS9, maxW: 50 });
+  text('아래와 같이 견적합니다.', 13.3, 70.6, { size: FS12 });
 
-  text('아래와 같이 견적합니다.', L + 1.4, R3B + 8, { size: 3.2 });
+  /* --- 공급자 박스 (우) --- */
+  fill(107.8, 30.9, 196.9, QG.supRowY[0], FILLG);
+  ctx.lineWidth = px(0.3);
+  ctx.strokeStyle = INK;
+  ctx.strokeRect(px(QG.supL), px(QG.supT), px(QG.supR - QG.supL), px(QG.supB - QG.supT));
+  QG.supRowY.forEach(y => hline(107.8, 196.9, y, 0.14));
+  vline(QG.supDiv, QG.supRowY[1], QG.supRowY[2], 0.14);
+  vline(QG.supDiv, QG.supRowY[3], QG.supRowY[4], 0.14);
 
-  /* --- 공급자 --- */
-  rect(SUP_L, HEAD_B, R, S_TEL_B, 0.25);
-  line(SUP_L, S_TITLE_B, R, S_TITLE_B, 0.25);
-  line(SUP_L, S_NAME_B, R, S_NAME_B, 0.25);
-  line(SUP_L, S_REG_B, R, S_REG_B, 0.25);
-  line(SUP_L, S_ADDR_B, R, S_ADDR_B, 0.25);
-  tracked('공 급 자', (SUP_L + R) / 2, (HEAD_B + S_TITLE_B) / 2, 3.1, 700, 0.9);
+  spread('공급자', (QG.supL + QG.supR) / 2, (31.2 + QG.supRowY[0]) / 2, FS12, 700, 34.7);
 
-  const C1 = SUP_L + 16.5;
-  const C2 = C1 + 20.4;
-  const C3 = C2 + 12.9;
-  const C4 = R - 12.3;
-  line(C1, S_TITLE_B, C1, S_TEL_B, 0.25);
-  line(C2, S_NAME_B, C2, S_REG_B, 0.25);
-  line(C3, S_NAME_B, C3, S_REG_B, 0.25);
-  line(C4, S_NAME_B, C4, S_REG_B, 0.25);
-  line(C2, S_ADDR_B, C2, S_TEL_B, 0.25);
-  line(C3, S_ADDR_B, C3, S_TEL_B, 0.25);
+  const sNameMid = (QG.supRowY[0] + QG.supRowY[1]) / 2;
+  text('상호', 108.2, sNameMid, { size: FS9 });
+  text(sup.name || '', 125.1, sNameMid, { size: FS12, weight: 700, maxW: 70 });
 
-  text('상호', SUP_L + 2, (S_TITLE_B + S_NAME_B) / 2, { size: 2.6 });
-  text(sup.name || '', (C1 + R) / 2, (S_TITLE_B + S_NAME_B) / 2, { size: 2.9, weight: 700, align: 'center' });
+  const sRegMid = (QG.supRowY[1] + QG.supRowY[2]) / 2;
+  text('등록번호', 108.2, sRegMid, { size: FS9 });
+  text(sup.regno || '', 125.0, sRegMid, { size: FS9, weight: 700, maxW: 27 });
+  text('성명', 152.9, sRegMid, { size: FS9 });
+  text(sup.person || '', 164.1, sRegMid, { size: FS9, weight: 700, maxW: 21 });
+  text('(인)', (186.2 + 197.1) / 2, sRegMid, { size: FS9, align: 'center', color: GRAY });
 
-  text('등록번호', SUP_L + 2, (S_NAME_B + S_REG_B) / 2, { size: 2.5 });
-  text(sup.regno || '', (C1 + C2) / 2, (S_NAME_B + S_REG_B) / 2, { size: 2.6, align: 'center' });
-  text('성명', C2 + 1.6, (S_NAME_B + S_REG_B) / 2, { size: 2.5 });
-  text(sup.person || '', (C3 + C4) / 2, (S_NAME_B + S_REG_B) / 2, { size: 2.6, align: 'center' });
-  text('(인)', (C4 + R) / 2, (S_NAME_B + S_REG_B) / 2, { size: 2.5, align: 'center' });
+  text('주소', 108.2, QG.supRowY[2] + 2.9, { size: FS9 });
+  const addrLines = wrap(sup.addr || '', 70.5, FS9, 400).slice(0, 2);
+  addrLines.forEach((ln, i) => text(ln.s, 125.0, QG.supRowY[2] + 3.7 + i * 7.2, { size: FS9 }));
 
-  text('주소', SUP_L + 2, S_REG_B + 3, { size: 2.6 });
-  const addrLines = wrap(sup.addr || '', R - C1 - 5, 2.6, 400).slice(0, 2);
-  addrLines.forEach((ln, i) => text(ln, C1 + 2, S_REG_B + 4 + i * 4.3, { size: 2.6 }));
+  const sTelMid = (QG.supRowY[3] + QG.supRowY[4]) / 2;
+  text('TEL', 108.2, sTelMid, { size: FS9 });
+  text(sup.tel || '', 125.0, sTelMid, { size: FS9, maxW: 27 });
+  text('E-mail', 152.9, sTelMid, { size: FS9 });
+  text(sup.email || '', 164.2, sTelMid, { size: FS11, maxW: 32 });
 
-  text('TEL', SUP_L + 2, (S_ADDR_B + S_TEL_B) / 2, { size: 2.5 });
-  text(sup.tel || '', C1 + 2, (S_ADDR_B + S_TEL_B) / 2, { size: 2.6 });
-  text('E-mail', C2 + 1.6, (S_ADDR_B + S_TEL_B) / 2, { size: 2.5 });
-  const emailTxt = sup.email || '';
-  ctx.font = font(2.6, 400);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  let emailSize = 2.6;
-  while (ctx.measureText(emailTxt).width > px(R - C3 - 4) && emailSize > 1.8) {
-    emailSize -= 0.1;
-    ctx.font = font(emailSize, 400);
-  }
-  text(emailTxt, C3 + 2, (S_ADDR_B + S_TEL_B) / 2, { size: emailSize });
-
-  /* --- 합계금액 --- */
-  line(L, BAND_T, R, BAND_T, 0.45);
-  line(L, BAND_B, R, BAND_B, 0.45);
-  const bandMid = (BAND_T + BAND_B) / 2;
-  text('합계금액', L + 1.4, bandMid, { size: 2.9, weight: 700 });
-  ctx.font = font(2.9, 700);
-  const labelW = 14.6;
-  text(d.vat ? '(세액포함)' : '(부가세 별도)', L + 1.4 + labelW, bandMid, { size: 2.4 });
-  text('일금', 72.8, bandMid, { size: 2.8, align: 'center' });
-  text(hangulNumber(t.total) + ' 원정', 127, bandMid, { size: 3.4, weight: 700, align: 'center' });
-  text('(₩ ' + nf.format(t.total) + ')', R - 1.4, bandMid, { size: 3, weight: 700, align: 'right' });
+  /* --- 합계금액 띠 --- */
+  fill(QG.bandCols[1], QG.bandT, QG.bandCols[2], QG.bandB, FILLY);
+  fill(QG.bandCols[3], QG.bandT, QG.R, QG.bandB, FILLY);
+  hline(QG.L, QG.R, QG.bandB - 0.35, 0.3);
+  hline(QG.L, QG.R, QG.bandB + 0.25, 0.3);
+  const bandY = 82.6;
+  const lblW = text('합계금액', 13.3, bandY, { size: FS12, weight: 700 });
+  text(d.vat ? '(세액포함)' : '(부가세 별도)', 13.3 + lblW + 1.2, bandY, { size: FS9 });
+  text('일금', (QG.bandCols[0] + QG.bandCols[1]) / 2, bandY, { size: FS12, align: 'center' });
+  text(hangulNumber(t.total), 134.8, bandY, { size: FS12, weight: 700, align: 'right', color: BLUE, maxW: 54.5 });
+  text('원정', (QG.bandCols[2] + QG.bandCols[3]) / 2, bandY, { size: FS12, align: 'center' });
+  text('(₩ ' + nf.format(t.total) + ')', 196.3, bandY, { size: FS12, weight: 700, align: 'right', color: BLUE, maxW: 49 });
 
   /* --- 품목 표 --- */
-  const COLS = [L, 67.4, 90.3, 103.5, 116.4, 143.3, 169.8, R];
-  line(L, TH_T, R, TH_T, 0.45);
-  line(L, TH_B, R, TH_B, 0.25);
-  line(L, TH_T, L, FOOT_B, 0.25);
-  line(R, TH_T, R, FOOT_B, 0.25);
+  fill(QG.L, QG.tblT + 0.15, QG.R, QG.thB - 0.15, FILLG);
+  fill(QG.L, sumT + 0.15, QG.R, sumB - 0.15, FILLG);
+  hline(QG.L, QG.R, QG.tblT, 0.3);
+  hline(QG.L, QG.R, QG.thB, 0.3);
+  hline(QG.L, QG.R, sumT, 0.3);
+  hline(QG.L, QG.R, sumB, 0.3);
+  const C = QG.cols;
+  [1, 2, 3, 4, 5, 6].forEach(c => vline(C[c], QG.tblT, sumT, 0.14));
+  vline(C[1], sumT + 0.15, sumB - 0.15, 0.14);
+  for (let i = 1; i < rows; i++) hline(QG.L, QG.R, QG.thB + i * QG.rowH, 0.14);
+
   const HEADERS = ['품목', '규격/사양', '단위', '수량', '단가', '공급가액', '세액'];
-  for (let c = 1; c < COLS.length - 1; c++) line(COLS[c], TH_T, COLS[c], FOOT_B, 0.25);
-  HEADERS.forEach((h, i) => text(h, (COLS[i] + COLS[i + 1]) / 2, (TH_T + TH_B) / 2, { size: 2.7, weight: 700, align: 'center' }));
+  HEADERS.forEach((h, i) => text(h, (C[i] + C[i + 1]) / 2, (QG.tblT + QG.thB) / 2, { size: FS9, weight: 700, align: 'center' }));
 
   for (let i = 0; i < rows; i++) {
-    const top = TH_B + i * ROW_H;
-    const mid = top + ROW_H / 2;
-    line(L, top + ROW_H, R, top + ROW_H, 0.25);
+    const mid = QG.thB + i * QG.rowH + QG.rowH / 2;
     const it = shown[i];
     if (!it) continue;
     const qty = Math.max(0, toNum(it.qty));
     const price = Math.max(0, toNum(it.price));
     const supply = qty * price;
-    const tax = d.vat ? Math.round(supply * 0.1) : 0;
-    text(String(it.name || ''), (COLS[0] + COLS[1]) / 2, mid, { size: 2.7, align: 'center' });
-    text(String(it.spec || ''), (COLS[1] + COLS[2]) / 2, mid, { size: 2.7, align: 'center' });
-    text(String(it.unit || ''), (COLS[2] + COLS[3]) / 2, mid, { size: 2.7, align: 'center' });
-    text(qty ? String(qty) : '', (COLS[3] + COLS[4]) / 2, mid, { size: 2.7, align: 'center' });
-    text(price ? wonPlain(price) : '', COLS[5] - 1.6, mid, { size: 2.7, align: 'right' });
-    text(supply ? wonPlain(supply) : '', COLS[6] - 1.6, mid, { size: 2.7, align: 'right' });
-    text(tax ? wonPlain(tax) : '', COLS[7] - 1.6, mid, { size: 2.7, align: 'right' });
+    const tax = d.vat ? Math.floor(supply / 10) : 0;
+    text(String(it.name || ''), (C[0] + C[1]) / 2, mid, { size: FS9, align: 'center', maxW: 54 });
+    text(String(it.spec || ''), (C[1] + C[2]) / 2, mid, { size: FS9, align: 'center', maxW: 26.5 });
+    text(String(it.unit || ''), (C[2] + C[3]) / 2, mid, { size: FS9, align: 'center', maxW: 10 });
+    text(qty ? String(qty) : '', C[4] - 1.6, mid, { size: FS9, align: 'right' });
+    text(price ? wonPlain(price) : '', C[5] - 1.6, mid, { size: FS9, align: 'right', maxW: 21 });
+    text(supply ? wonPlain(supply) : '', C[6] - 1.6, mid, { size: FS9, align: 'right', maxW: 27 });
+    text(tax ? wonPlain(tax) : '', C[7] - 1.6, mid, { size: FS9, align: 'right', maxW: 21.5 });
   }
 
-  line(L, BODY_B, R, BODY_B, 0.45);
-  text('합계', (COLS[0] + COLS[1]) / 2, BODY_B + 3.9, { size: 2.7, weight: 700, align: 'center' });
-  text(wonPlain(t.supply), COLS[6] - 1.6, BODY_B + 3.9, { size: 2.7, weight: 700, align: 'right' });
-  text(wonPlain(t.total), COLS[7] - 1.6, BODY_B + 3.9, { size: 2.7, weight: 700, align: 'right' });
+  const sumMid = sumT + QG.sumH / 2;
+  text('합계', (C[0] + C[1]) / 2, sumMid, { size: FS10, weight: 700, align: 'center' });
+  text(wonPlain(t.supply), C[6] - 1.6, sumMid, { size: FS10, weight: 700, align: 'right', maxW: 27 });
+  text(wonPlain(t.tax), C[7] - 1.6, sumMid, { size: FS10, weight: 700, align: 'right', maxW: 21.5 });
 
   /* --- 비고 / 계좌정보 --- */
-  rect(L, NOTE_T, R, NOTE_B, 0.25);
-  line(L + 34.4, NOTE_T, L + 34.4, NOTE_B, 0.25);
-  text('비고', L + 17.2, NOTE_T + NOTE_H / 2, { size: 2.8, align: 'center' });
-  const noteLines = wrap(d.notes || '', R - (L + 36.4) - 2, 2.6, 400);
-  const lh = 4.1;
-  noteLines.slice(0, Math.floor((NOTE_H - 6) / lh)).forEach((ln, i) => {
-    text(ln, L + 36.4, NOTE_T + 5 + i * lh, { size: 2.6 });
+  vline(46.2, noteT + 0.25, 285.3, 0.14);
+  text('비고', (QG.L + 46.2) / 2, (noteT + noteB) / 2, { size: FS9, align: 'center' });
+  const noteLines = wrap(d.notes || '', 144.3, FS9, 400, par => /^\s*\d+\.\s/.test(par));
+  const lh = 4.35;
+  const noteMax = Math.floor((noteB - noteT - 2.0 - 1.2) / lh);
+  noteLines.slice(0, noteMax).forEach((ln, i) => {
+    if (!ln.s) return;
+    text(ln.s, 50.8, noteT + 2.0 + lh / 2 + i * lh, { size: FS9, weight: ln.bold ? 700 : 400, maxW: 143 });
   });
-
-  rect(L, NOTE_B, R, ACC_B, 0.25);
-  line(L + 34.4, NOTE_B, L + 34.4, ACC_B, 0.25);
-  text('계좌정보', L + 17.2, (NOTE_B + ACC_B) / 2, { size: 2.8, align: 'center' });
-  text(sup.account || '', L + 36.4, (NOTE_B + ACC_B) / 2, { size: 2.6 });
+  hline(QG.L, QG.R, noteB, 0.14);
+  text('계좌정보', (QG.L + 46.2) / 2, noteB + QG.accH / 2, { size: FS9, align: 'center' });
+  text(sup.account || '', 50.8, noteB + QG.accH / 2, { size: FS9, maxW: 144 });
+  hline(QG.L, QG.R, accB, 0.6);
 
   return canvas;
 }
@@ -2674,65 +2736,273 @@ async function sendViaEmailjs(params) {
   return true;
 }
 
-async function sendQuoteEmail() {
+/* ------------------------------ 견적서 PDF (발송 전 확인 → 공유/저장) ------------------------------ */
+/** 캔버스를 JPEG 바이트로 (PDF 안에 그대로 넣을 그림) */
+function canvasToJpegBytes(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (!blob) { reject(new Error('이미지를 만들지 못했습니다.')); return; }
+      blob.arrayBuffer().then(ab => resolve(new Uint8Array(ab)), reject);
+    }, 'image/jpeg', quality == null ? 0.93 : quality);
+  });
+}
+
+/** JPEG 한 장을 담은 PDF 1.4 바이트 — 외부 라이브러리 없이 A4(210mm) 페이지로 묶습니다. */
+function buildPdfFromJpeg(jpeg, pxW, pxH) {
+  const enc = new TextEncoder();
+  const parts = [];
+  let len = 0;
+  const putStr = t => { const b = enc.encode(t); parts.push(b); len += b.length; };
+  const putBytes = b => { parts.push(b); len += b.length; };
+  const ptW = 595.28;                              // A4 폭 (210mm)
+  const imgHpt = ptW * pxH / pxW;                  // 210mm 폭일 때 그림 높이(pt)
+  const ptH = Math.max(841.89, imgHpt);            // A4 보다 길면 페이지를 길게
+  const offsets = [];
+  putStr('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  offsets[1] = len;
+  putStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  offsets[2] = len;
+  putStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  offsets[3] = len;
+  putStr('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + ptW.toFixed(2) + ' ' + ptH.toFixed(2) +
+    '] /Resources << /ProcSet [/PDF /ImageC] /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+  offsets[4] = len;
+  putStr('4 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + pxW + ' /Height ' + pxH +
+    ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
+  putBytes(jpeg);
+  putStr('\nendstream\nendobj\n');
+  const content = 'q ' + ptW.toFixed(2) + ' 0 0 ' + imgHpt.toFixed(2) + ' 0 ' + (ptH - imgHpt).toFixed(2) + ' cm /Im0 Do Q\n';
+  offsets[5] = len;
+  putStr('5 0 obj\n<< /Length ' + content.length + ' >>\nstream\n' + content + 'endstream\nendobj\n');
+  const xref = len;
+  putStr('xref\n0 6\n0000000000 65535 f \n');
+  for (let i = 1; i <= 5; i++) putStr(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+  putStr('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+  const out = new Uint8Array(len);
+  let pos = 0;
+  parts.forEach(b => { out.set(b, pos); pos += b.length; });
+  return out;
+}
+
+/** 지금 작성 중인 견적서를 A4 PDF 로 — 발송 전 확인 창과 실제 첨부에 같은 그림을 씁니다. */
+async function buildQuotePdf() {
+  const canvas = buildQuoteCanvas();
+  const jpeg = await canvasToJpegBytes(canvas, 0.93);
+  const bytes = buildPdfFromJpeg(jpeg, canvas.width, canvas.height);
+  const blob = new Blob([bytes], { type: 'application/pdf' });
+  const no = String((qDraft && qDraft.no) || '').replace(/[^\w.-]+/g, '') || '견적서';
+  const filename = '해밀홈케어_견적서_' + no + '.pdf';
+  return { blob: blob, bytes: bytes, canvas: canvas, filename: filename };
+}
+
+let qReview = null;          // 발송 전 확인 창에서 보고 있는 견적서 스냅샷 { snap, blob, file, imgUrl, filename, ... }
+let qReviewSeq = 0;
+
+function quoteReviewClose() {
+  const modal = $('#quoteReviewModal');
+  if (modal) modal.hidden = true;
+  if (!document.querySelector('.modal:not([hidden])')) document.body.classList.remove('modal-open');
+  if (qReview && qReview.imgUrl) {
+    try { URL.revokeObjectURL(qReview.imgUrl); } catch (err) { /* 무시 */ }
+  }
+  qReview = null;
+  qReviewSeq++;
+}
+
+async function openQuoteReview() {
   if (!qDraft) return;
   renderQuotePreview();
-  const btn = $('#quoteEmail');
   const d = qDraft;
-  const sup = qSupplier();
   const to = String(d.receiverEmail || '').trim();
   const my = String(qSettings().myEmail || '').trim();
+  if (to && !isEmail(to)) { toast('수신 이메일 주소 형식을 확인해 주세요.'); const el = $('#qReceiverEmail'); if (el) el.focus(); return; }
+  if (my && !isEmail(my)) { toast('내 메일 주소 형식을 확인해 주세요.'); const el = $('#qMyEmail'); if (el) el.focus(); return; }
 
-  if (!to && !my) {
-    toast('받는 사람(수신 이메일)이나 내 메일을 먼저 입력해 주세요.');
-    const el = $('#qReceiverEmail');
-    if (el) el.focus();
-    return;
-  }
-  if (to && !isEmail(to)) { toast('수신 이메일 주소 형식을 확인해 주세요.'); $('#qReceiverEmail').focus(); return; }
-  if (my && !isEmail(my)) { toast('내 메일 주소 형식을 확인해 주세요.'); $('#qMyEmail').focus(); return; }
-
-  const parts = quoteEmailParts();
-
-  if (!isEmailjsReady()) {
-    const url = buildQuoteMailto(d, my);
-    qLastMailto = url;
-    openExternal(url);
-    toast('메일 앱을 열었습니다 · 받는 사람' + (my ? '·내 메일' : '') + '이 채워졌어요');
+  const named = d.items.filter(it => String(it.name || '').trim());
+  if (!named.length) {
+    toast('품목을 하나 이상 입력해 주세요.');
+    const first = $('.qr-name', $('#quoteRows'));
+    if (first) first.focus();
     return;
   }
 
+  const modal = $('#quoteReviewModal');
+  if (!modal) return;
+  if (qReview) quoteReviewClose();
+
+  const seq = ++qReviewSeq;
+  const parts = quoteEmailParts(d);
+  const mailto = buildQuoteMailto(d, my);
+  qLastMailto = mailto;
+
+  qReview = { seq: seq, parts: parts, mailto: mailto, to: to, my: my, blob: null, file: null, imgUrl: '', filename: '' };
+
+  $('#qrevTo').textContent = d.receiver ? (d.receiver + (to ? ' · ' + to : ' (이메일 없음)')) : (to || '미입력');
+  $('#qrevCc').textContent = my || '미입력';
+  $('#qrevSubject').textContent = parts.subject;
+  $('#qrevTotal').textContent = won(parts.totals.total);
+  $('#qrevBody').textContent = parts.body;
+  $('#qrevErr').hidden = true;
+  $('#qrevErr').textContent = '';
+  $('#qrevSend').disabled = true;
+  $('#qrevSend').textContent = '메일로 보내기(공유)';
+  $('#qrevEmailjs').hidden = !isEmailjsReady();
+  const img = $('#qrevImg');
+  img.removeAttribute('src');
+  $('#qrevPreview').classList.remove('is-zoom');
+  $('#qrevHint').textContent = 'PDF 견적서를 만드는 중입니다…';
+
+  modal.hidden = false;
+  document.body.classList.add('modal-open');
+
+  try {
+    const canvas = buildQuoteCanvas();
+    // 미리보기 그림 — 실제 PDF 안에 들어가는 그림과 같은 캔버스
+    await new Promise(resolve => {
+      canvas.toBlob(pb => {
+        if (seq !== qReviewSeq) { resolve(); return; }
+        if (pb) { qReview.imgUrl = URL.createObjectURL(pb); img.src = qReview.imgUrl; }
+        resolve();
+      }, 'image/jpeg', 0.86);
+    });
+    const pdf = await buildQuotePdf();
+    if (seq !== qReviewSeq || !qReview) return;
+    qReview.blob = pdf.blob;
+    qReview.filename = pdf.filename;
+    try {
+      qReview.file = new File([pdf.blob], pdf.filename, { type: 'application/pdf' });
+    } catch (err) {
+      qReview.file = null;
+    }
+    const canShare = !!(qReview.file && navigator.share && navigator.canShare && (function () {
+      try { return navigator.canShare({ files: [qReview.file] }); } catch (err) { return false; }
+    })());
+    qReview.canShare = canShare;
+    const btn = $('#qrevSend');
+    btn.disabled = false;
+    btn.textContent = canShare ? '메일로 보내기(공유)' : '메일로 보내기';
+    $('#qrevHint').textContent = canShare
+      ? ('아래 PDF가 그대로 첨부됩니다. [메일로 보내기(공유)]를 누르면 폰 공유 창이 열리니 네이버 메일·Gmail 등 메일 앱을 골라 보내세요.' +
+         (to ? '' : ' 받는 사람 이메일은 비어 있어 메일 앱에서 직접 넣게 됩니다.'))
+      : ('[메일로 보내기]를 누르면 PDF를 저장하고 메일 앱을 엽니다. 열린 메일에서 PDF를 첨부해 보내세요.' +
+         (to ? '' : ' 받는 사람 이메일을 입력하면 메일 앱에 자동으로 채워집니다.'));
+  } catch (err) {
+    console.error(err);
+    if (seq === qReviewSeq) {
+      $('#qrevHint').textContent = '';
+      $('#qrevErr').hidden = false;
+      $('#qrevErr').textContent = 'PDF를 만들지 못했습니다: ' + ((err && err.message) || err);
+      $('#qrevSend').disabled = true;
+    }
+  }
+}
+
+function quoteReviewSavePdf() {
+  if (!qReview || !qReview.blob) return;
+  const url = URL.createObjectURL(qReview.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = qReview.filename || '해밀홈케어_견적서.pdf';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+  toast('PDF를 저장했습니다 · ' + (qReview.filename || ''));
+}
+
+async function quoteReviewSend() {
+  if (!qReview || !qReview.blob) return;
+  const cur = qReview;
+  const btn = $('#qrevSend');
+  const file = cur.file;
+
+  if (file && navigator.share && navigator.canShare) {
+    let can = false;
+    try { can = navigator.canShare({ files: [file] }); } catch (err) { can = false; }
+    if (can) {
+      try {
+        await navigator.share({ files: [file], title: cur.parts.subject, text: cur.parts.body });
+        if (qReview === cur) quoteReviewClose();
+        toast('공유 창으로 넘겼습니다 · 고른 메일 앱에서 보내 주세요');
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;   // 공유 창을 그냥 닫음 → 아무것도 안 보냄
+        console.warn('[해밀홈케어] 공유 시트를 열지 못했습니다', err);
+      }
+    }
+  }
+
+  // 공유 시트를 못 쓰는 기기: PDF 저장 + 메일 앱 열기(mailto)
+  quoteReviewSavePdf();
+  const mailto = cur.mailto;
+  setTimeout(() => { if (mailto) openExternal(mailto); }, 400);
+  if (qReview === cur) quoteReviewClose();
+  toast('PDF를 저장했어요 · 열린 메일 앱에 PDF를 첨부해 보내 주세요');
+  if (btn) btn.disabled = false;
+}
+
+async function quoteReviewCopy() {
+  if (!qReview) return;
+  const txt = qReview.parts.subject + '\n\n' + qReview.parts.body;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(txt);
+      toast('제목과 본문을 복사했습니다.');
+      return;
+    }
+  } catch (err) { /* 아래 대체 방법 */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('제목과 본문을 복사했습니다.');
+  } catch (err) {
+    toast('복사하지 못했습니다.');
+  }
+}
+
+/** 확인 창의 'EmailJS 발송' — 예전 그대로 본문만 발송(EmailJS 첨부는 유료 플랜 + 템플릿 설정 필요) */
+async function quoteReviewSendEmailjs() {
+  if (!qReview) return;
+  const d = qDraft;
+  const sup = qSupplier();
+  const cur = qReview;
+  const btn = $('#qrevEmailjs');
   const label = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = '발송 중…'; }
   try {
     const base = {
       from_name: sup.name || '해밀홈케어',
-      reply_to: sup.email || my || to,
-      subject: parts.subject,
-      message: parts.body,
+      reply_to: sup.email || cur.my || cur.to,
+      subject: cur.parts.subject,
+      message: cur.parts.body,
       quote_no: d.no || '',
       quote_date: korDate(d.date),
       receiver: d.receiver || '',
-      total: String(parts.totals.total),
-      total_krw: won(parts.totals.total),
+      total: String(cur.parts.totals.total),
+      total_krw: won(cur.parts.totals.total),
       items_summary: (d.items || []).filter(it => String(it.name || '').trim()).map(it =>
         it.name + ' ' + toNum(it.qty) + (it.unit || 'EA') + '×' + wonPlain(it.price)
       ).join(' / '),
       account: sup.account || '',
-      my_email: my
+      my_email: cur.my
     };
-    const jobs = [sendViaEmailjs(Object.assign({}, base, { to_email: to || my, cc_email: my && my !== to ? my : '' }))];
-    if (my && my !== to) {
-      jobs.push(sendViaEmailjs(Object.assign({}, base, { to_email: my, cc_email: to })));
+    const jobs = [sendViaEmailjs(Object.assign({}, base, { to_email: cur.to || cur.my, cc_email: cur.my && cur.my !== cur.to ? cur.my : '' }))];
+    if (cur.my && cur.my !== cur.to) {
+      jobs.push(sendViaEmailjs(Object.assign({}, base, { to_email: cur.my, cc_email: cur.to })));
     }
     await Promise.all(jobs);
-    toast('이메일을 발송했습니다 · ' + [to, my].filter(Boolean).join(', '));
+    toast('EmailJS로 이메일을 발송했습니다 · ' + [cur.to, cur.my].filter(Boolean).join(', ') + ' (PDF 첨부 없음)');
   } catch (err) {
     console.error(err);
-    qLastMailto = buildQuoteMailto(d, my);
-    toast('자동발송이 실패했습니다. 메일 앱으로 열어 보내 주세요.');
+    toast('EmailJS 자동발송이 실패했습니다. 공유 창이나 PDF 저장을 이용해 주세요.');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = label || '이메일 발송'; }
+    if (btn) { btn.disabled = false; btn.textContent = label || 'EmailJS 발송'; }
   }
 }
 
@@ -2761,12 +3031,10 @@ function renderQuote() {
 function renderEmailCfgState() {
   const ready = isEmailjsReady();
   const stateEl = $('#emailCfgState');
-  if (stateEl) stateEl.textContent = ready ? '1클릭 자동발송 사용 중' : '미설정 · 메일 앱으로 열기';
+  if (stateEl) stateEl.textContent = ready ? 'EmailJS 연결됨' : '공유 시트 · PDF 첨부';
   const hint = $('#emailModeHint');
   if (hint) {
-    hint.textContent = ready
-      ? '이메일 발송을 누르면 수신 이메일과 내 메일로 동시에 자동 발송됩니다.'
-      : '지금은 이메일 발송을 누르면 폰의 메일 앱이 견적 내용으로 채워진 채 열립니다. 아래 설정에서 EmailJS를 연결하면 앱에서 바로 자동발송됩니다.';
+    hint.textContent = '견적서 보내기를 누르면 발송 전 확인 창이 먼저 열립니다. 그 창에서 PDF로 저장하거나, PDF를 첨부한 채 폰 공유 창으로 메일 앱(네이버 메일·Gmail 등)을 열어 보낼 수 있습니다.';
   }
 }
 
@@ -2963,7 +3231,36 @@ function wireQuoteEvents() {
   }
 
   const emailBtn = $('#quoteEmail');
-  if (emailBtn) emailBtn.addEventListener('click', sendQuoteEmail);
+  if (emailBtn) emailBtn.addEventListener('click', openQuoteReview);
+
+  // 발송 전 확인 창
+  const qrevModal = $('#quoteReviewModal');
+  if (qrevModal) {
+    qrevModal.addEventListener('click', ev => {
+      if (ev.target.closest('[data-qrev-close]')) { quoteReviewClose(); return; }
+    });
+  }
+  const qrevSave = $('#qrevSave');
+  if (qrevSave) qrevSave.addEventListener('click', quoteReviewSavePdf);
+  const qrevSend = $('#qrevSend');
+  if (qrevSend) qrevSend.addEventListener('click', quoteReviewSend);
+  const qrevCopy = $('#qrevCopy');
+  if (qrevCopy) qrevCopy.addEventListener('click', quoteReviewCopy);
+  const qrevEmailjs = $('#qrevEmailjs');
+  if (qrevEmailjs) qrevEmailjs.addEventListener('click', quoteReviewSendEmailjs);
+  const qrevPreview = $('#qrevPreview');
+  if (qrevPreview) {
+    qrevPreview.addEventListener('click', () => {
+      const on = qrevPreview.classList.toggle('is-zoom');
+      qrevPreview.scrollTop = 0;
+      qrevPreview.scrollLeft = 0;
+      if (!on) qrevPreview.scrollTop = 0;
+    });
+  }
+  document.addEventListener('keydown', ev => {
+    const m = $('#quoteReviewModal');
+    if (m && !m.hidden && (ev.key === 'Escape' || ev.key === 'Esc')) quoteReviewClose();
+  });
 
   const zoomBtn = $('#quoteZoom');
   if (zoomBtn) zoomBtn.addEventListener('click', openQuoteImage);
@@ -2994,7 +3291,7 @@ function wireQuoteEvents() {
       qSettings().emailjs = cfg;
       save();
       renderEmailCfgState();
-      if (cfg.serviceId && cfg.templateId && cfg.publicKey) toast('EmailJS 설정을 저장했습니다 · 이제 1클릭 자동발송');
+      if (cfg.serviceId && cfg.templateId && cfg.publicKey) toast('EmailJS 설정을 저장했습니다 · 발송 확인 창에서 EmailJS 발송을 고를 수 있습니다');
       else toast('세 항목을 모두 채워야 자동발송이 켜집니다.');
     });
   }
@@ -3060,6 +3357,20 @@ window.haemilApp = {
   quotePngSize() {
     return downloadQuotePng();
   },
+  /* 발송 전 확인 창·PDF 확인용 */
+  async quotePdf() {
+    const pdf = await buildQuotePdf();
+    return { size: pdf.blob.size, filename: pdf.filename, bytes: pdf.bytes, blob: pdf.blob };
+  },
+  quoteReviewState() {
+    return qReview ? {
+      filename: qReview.filename, size: qReview.blob ? qReview.blob.size : 0,
+      canShare: !!qReview.canShare, to: qReview.to, my: qReview.my,
+      subject: qReview.parts.subject, modalOpen: !$('#quoteReviewModal').hidden
+    } : null;
+  },
+  openQuoteReview: openQuoteReview,
+  quoteReviewClose: quoteReviewClose,
   resetStorage() {
     try { localStorage.removeItem(LS_KEY); } catch (e) { /* noop */ }
     state.data = freshData();

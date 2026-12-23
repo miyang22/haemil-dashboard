@@ -330,8 +330,8 @@
           <div class="q-actions">
             <button type="button" class="btn btn-secondary" id="quotePrint">PDF 저장 · 인쇄</button>
             <button type="button" class="btn btn-secondary" id="quotePng">이미지 저장(PNG)</button>
-            <button type="button" class="btn btn-secondary" id="quoteEmail">이메일 발송</button>
-            <button type="button" class="btn" id="quoteSave">견적서 저장</button>
+            <button type="button" class="btn btn-secondary" id="quoteSave">견적서 저장</button>
+            <button type="button" class="btn" id="quoteEmail">견적서 보내기</button>
           </div>
           <p class="hint" id="emailModeHint"></p>
         </form>
@@ -362,19 +362,17 @@
             <div class="qs-parties">
               <div class="qs-left">
                 <div class="qs-recv">
-                  <div class="qs-rrow qs-rrow-recv">
-                    <span class="qs-rlbl">수신</span>
-                    <span class="qs-rval" id="qsReceiver"></span>
-                    <span class="qs-rgwi">귀중</span>
-                  </div>
-                  <div class="qs-rrow">
-                    <span class="qs-rlbl">참조</span>
-                    <span class="qs-rval" id="qsRef"></span>
-                  </div>
-                  <div class="qs-rrow">
-                    <span class="qs-rlbl">유효기간</span>
-                    <span class="qs-rval" id="qsValid"></span>
-                  </div>
+                  <span class="qs-rlbl">수신</span>
+                  <span class="qs-rval-recv" id="qsReceiver"></span>
+                  <span class="qs-rgwi">귀중</span>
+                </div>
+                <div class="qs-rrow">
+                  <span class="qs-rlbl">참조</span>
+                  <span class="qs-rval" id="qsRef"></span>
+                </div>
+                <div class="qs-rrow">
+                  <span class="qs-rlbl">유효기간</span>
+                  <span class="qs-rval" id="qsValid"></span>
                 </div>
                 <p class="qs-lead">아래와 같이 견적합니다.</p>
               </div>
@@ -383,13 +381,13 @@
                 <div class="qs-sup-title">공 급 자</div>
                 <div class="qs-srow qs-srow-name">
                   <span class="qs-slbl">상호</span>
-                  <span class="qs-sval qs-sval-bold" id="qsSupName"></span>
+                  <span class="qs-sval qs-sval-name" id="qsSupName"></span>
                 </div>
                 <div class="qs-srow qs-srow-regno">
                   <span class="qs-slbl">등록번호</span>
-                  <span class="qs-sval" id="qsSupRegno"></span>
-                  <span class="qs-slbl qs-slbl-in">성명</span>
-                  <span class="qs-sval" id="qsSupPerson"></span>
+                  <span class="qs-sval qs-sval-regno" id="qsSupRegno"></span>
+                  <span class="qs-split">성명</span>
+                  <span class="qs-sval qs-sval-person" id="qsSupPerson"></span>
                   <span class="qs-in">(인)</span>
                 </div>
                 <div class="qs-srow qs-srow-addr">
@@ -398,8 +396,8 @@
                 </div>
                 <div class="qs-srow qs-srow-tel">
                   <span class="qs-slbl">TEL</span>
-                  <span class="qs-sval" id="qsSupTel"></span>
-                  <span class="qs-slbl qs-slbl-in">E-mail</span>
+                  <span class="qs-sval qs-sval-tel" id="qsSupTel"></span>
+                  <span class="qs-split">E-mail</span>
                   <span class="qs-sval qs-sval-email" id="qsSupEmail"></span>
                 </div>
               </div>
@@ -409,6 +407,7 @@
               <span class="qs-total-label">합계금액 <em id="qsTotalEm">(세액포함)</em></span>
               <span class="qs-total-word">일금</span>
               <span class="qs-total-hangul" id="qsHangul"></span>
+              <span class="qs-total-unit">원정</span>
               <span class="qs-total-won" id="qsWon"></span>
             </div>
 
@@ -448,17 +447,17 @@
 
       <div class="panel">
         <div class="panel-head">
-          <h2>이메일 발송 설정</h2>
+          <h2>메일 보내기 설정</h2>
           <span class="muted" id="emailCfgState"></span>
         </div>
-        <p class="hint">설정하지 않아도 <strong>이메일 발송</strong>을 누르면 폰의 메일 앱이 견적 내용으로 채워진 채 열립니다(받는 사람·내 메일 함께). EmailJS를 연결하면 앱에서 바로 상대방과 내 메일로 동시에 발송됩니다.</p>
+        <p class="hint"><strong>견적서 보내기</strong>를 누르면 먼저 발송 전 확인 창이 열립니다. 그 창에서 PDF로 저장하거나, PDF를 첨부한 채 폰 공유 창으로 네이버 메일·Gmail 등 메일 앱을 열 수 있습니다. 받는 사람 메일·내 메일은 메일 앱에 채울 때 쓰입니다.</p>
         <div class="field">
           <label for="qMyEmail">내 메일 <span class="muted">(동시 발송 · 참조)</span></label>
           <input type="email" id="qMyEmail" placeholder="내 메일 주소" autocomplete="off" inputmode="email">
         </div>
 
         <details class="q-fold" id="emailjsFold">
-          <summary>EmailJS 연결 <span class="muted">(1클릭 자동발송)</span></summary>
+          <summary>EmailJS 연결 <span class="muted">(본문 자동발송 · PDF 첨부는 유료 플랜)</span></summary>
           <div class="field"><label for="qEjService">Service ID</label><input type="text" id="qEjService" placeholder="service_xxxxxxx" autocomplete="off" spellcheck="false"></div>
           <div class="field"><label for="qEjTemplate">Template ID</label><input type="text" id="qEjTemplate" placeholder="template_xxxxxxx" autocomplete="off" spellcheck="false"></div>
           <div class="field"><label for="qEjPublic">Public Key</label><input type="text" id="qEjPublic" placeholder="공개 키" autocomplete="off" spellcheck="false"></div>
@@ -467,6 +466,7 @@
             <button type="button" class="btn btn-sm" id="qEjSave">설정 저장</button>
           </div>
           <p class="hint">이 값들은 이 기기에만 저장됩니다. 템플릿(EmailJS → Email Templates)의 받는 사람(To)은 <code>{{to_email}}</code>, 참조(CC)는 <code>{{cc_email}}</code>로 두고, 본문에 <code>{{message}}</code>를 넣어 주세요. 제목 예: <code>[해밀홈케어] {{subject}}</code></p>
+          <p class="hint">EmailJS 무료 플랜은 파일 첨부를 지원하지 않아 이 앱의 EmailJS 발송에는 PDF가 첨부되지 않습니다(유료 플랜에서 템플릿 Attachment 탭에 Variable Attachment를 추가하면 첨부 가능). PDF까지 보내려면 확인 창의 <strong>메일로 보내기(공유)</strong> 또는 <strong>PDF 저장</strong>을 쓰세요.</p>
           <p class="hint">설정 방법: ① emailjs.com 가입 → ② Email Services 에서 쓰는 메일(Gmail 등) 연결 → ③ Email Templates 에서 새 템플릿 만들고 위 변수 넣기 → ④ Account → General 에서 Public Key 복사 → ⑤ 여기에 붙여넣고 저장.</p>
         </details>
       </div>
@@ -619,6 +619,44 @@
 </div>
 
 <div id="printRoot" aria-hidden="true"></div>
+
+<!-- ================= 견적서: 발송 전 확인 ================= -->
+<div class="modal qrev-modal" id="quoteReviewModal" hidden>
+  <div class="modal-bg" data-qrev-close></div>
+  <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="quoteReviewTitle">
+    <div class="modal-head">
+      <h2 id="quoteReviewTitle">견적서 발송 전 확인</h2>
+      <button type="button" class="icon-btn" data-qrev-close aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="qrev-meta">
+        <div class="qrev-row"><span>받는 사람</span><strong id="qrevTo">–</strong></div>
+        <div class="qrev-row"><span>참조(내 메일)</span><strong id="qrevCc">–</strong></div>
+        <div class="qrev-row"><span>제목</span><strong id="qrevSubject">–</strong></div>
+        <div class="qrev-row"><span>합계금액</span><strong id="qrevTotal">–</strong></div>
+        <button type="button" class="link-add qrev-copy" id="qrevCopy">제목·본문 복사</button>
+      </div>
+      <details class="qrev-fold">
+        <summary>메일 본문 미리보기</summary>
+        <pre id="qrevBody"></pre>
+      </details>
+      <div class="qrev-preview" id="qrevPreview" aria-label="첨부될 PDF 견적서 미리보기">
+        <div class="qrev-preview-cap">첨부될 PDF 견적서 · 누르면 확대</div>
+        <img id="qrevImg" alt="견적서 PDF 미리보기">
+      </div>
+      <p class="qrev-hint" id="qrevHint"></p>
+      <p class="qrev-err" id="qrevErr" hidden></p>
+    </div>
+    <div class="modal-foot qrev-foot">
+      <button type="button" class="btn btn-secondary btn-sm" id="qrevSave">PDF 저장</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="qrevEmailjs" hidden>EmailJS 발송</button>
+      <div class="mf-right">
+        <button type="button" class="btn btn-secondary" data-qrev-close>닫기</button>
+        <button type="button" class="btn" id="qrevSend" disabled>메일로 보내기(공유)</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- ================= 통화예약: 추가·수정 ================= -->
 <div class="modal" id="resvModal" hidden>
